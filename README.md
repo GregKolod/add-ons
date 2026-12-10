@@ -1,25 +1,54 @@
 # Home Assistant add-ons
 
-Prywatne repozytorium dodatków (add-ons) do Home Assistanta.
+A small personal repository of Home Assistant add-ons.
 
-## Instalacja
+## Installation
 
-1. W Home Assistant otwórz *Ustawienia → Dodatki → Sklep z dodatkami*.
-2. Z menu (trzy kropki) wybierz *Repozytoria* i dodaj adres: `https://github.com/GregKolod/add-ons`.
-3. Odśwież stronę – dodatki pojawią się w sklepie.
+1. In Home Assistant open *Settings → Add-ons → Add-on Store*.
+2. Open the menu (three dots) → *Repositories* and add `https://github.com/GregKolod/add-ons`.
+3. Refresh the page – the add-ons below will appear in the store.
 
-## Dodatki
+## Add-ons
 
-| Dodatek | Opis |
+| Add-on | Description |
 |---|---|
-| [`radiownet_now`](radiownet_now) | Rozpoznaje utwory ze streamu radiowego (Shazam). Panel WWW w HA (ingress): wybór stacji, interwał, długość próbki, do 5 slotów godzinowych, historia z okładkami. Wyniki trafiają do HA przez MQTT discovery (sensory, przełącznik, przycisk). Wymaga brokera MQTT. |
-| `bt-mqtt-gateway` | Bramka Bluetooth → MQTT. |
-| `rtl2hassio`, `rtl2hassiodev` | Dodatki RTL-SDR dla Home Assistanta (wersja stabilna i deweloperska). |
+| [Radio Stream RDS](radio_stream_rds) | Identifies the song currently playing on an internet radio stream, even when the station publishes no track titles. Web panel, schedule slots, MQTT entities. |
+| [RTL2HASSIO](rtl2hassio) | Receives 433 MHz sensor data with an RTL-SDR dongle (rtl_433) and publishes it to Home Assistant over MQTT discovery. |
 
-## Radio Wnet Now – w skrócie
+## Radio Stream RDS
 
-- stream pobierany przez `ffmpeg`, rozpoznawanie przez `shazamio`,
-- encje: `sensor.radio_wnet_now`, `sensor.radio_wnet_status`, `sensor.radio_wnet_last_check_time`, `sensor.radio_wnet_last_check`, `switch.radio_wnet_monitoring`, `button.radio_wnet_check_now`,
-- architektury: `aarch64`, `amd64`.
+Many talk and news stations do not send ICY/RDS track metadata. This add-on captures a short audio sample from the stream at a fixed interval, fingerprints it with Shazam (`shazamio`) and publishes the result to Home Assistant.
+
+### Features
+
+- Ingress web panel in the HA sidebar: station list, polling interval (1–240 min), sample length (5–40 s).
+- Up to 5 daily time slots (local time, overnight ranges supported). With no slot enabled it runs 24/7.
+- Works with any stream `ffmpeg` can read (MP3, AAC, HLS).
+- Last recognized track with cover art, recognition date and time, and a history of the last 10 tracks.
+- Settings, history and last result persist across restarts.
+- "Check now" button works at any time, also outside the schedule.
+
+### Home Assistant entities (MQTT discovery)
+
+| Entity | Purpose |
+|---|---|
+| `sensor.radio_stream_now` | Current result ("Artist - Title" or "Brak utworu"); attributes include `artist`, `track`, `cover`, `url`, `last_found`, `history`, `station`. |
+| `sensor.radio_stream_status` | idle / downloading / recognized / no match / outside schedule / error. |
+| `sensor.radio_stream_last_check_time` | Exact local time of the last check (text). |
+| `sensor.radio_stream_last_check` | Last check as a timestamp sensor. |
+| `switch.radio_stream_monitoring` | Turns the periodic polling on or off. |
+| `button.radio_stream_check_now` | Runs one recognition immediately. |
+
+### Requirements
+
+- An MQTT broker (for example the Mosquitto add-on) with the MQTT integration enabled.
+- `aarch64` or `amd64` host.
+
+### Notes
+
+- Shazam is an unofficial API and may rate-limit or change without notice.
+- Speech usually returns no match, but background noise can occasionally be matched to unrelated tracks. A longer sample and schedule slots limited to music blocks reduce this.
+- The web panel is in Polish.
+- Previously published as `radiownet_now`; entity IDs changed from `radio_wnet_*` to `radio_stream_*`.
 
 Maintainer: GK

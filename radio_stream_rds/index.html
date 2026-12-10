@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radio Stream</title>
+<style>
+  :root { color-scheme: dark light; }
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; background: #111; color: #eee; }
+  .wrap { max-width: 900px; margin: auto; display: grid; gap: 16px; }
+  .card { background: #1c1c1e; border-radius: 12px; padding: 16px; }
+  h2 { margin: 0 0 12px; font-size: 1.1em; }
+  .now { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  .now img { width: 160px; height: 160px; object-fit: cover; border-radius: 8px; background: #333; }
+  .big { font-size: 1.4em; font-weight: 600; }
+  .muted { color: #9a9a9f; font-size: .9em; }
+  button { background: #3b82f6; color: #fff; border: 0; border-radius: 8px; padding: 10px 16px; cursor: pointer; font-size: 1em; }
+  button.sec { background: #3a3a3c; } button.red { background: #dc2626; }
+  button:disabled { opacity: .5; }
+  label { display: block; margin: 8px 0 4px; }
+  input, select { background: #2c2c2e; color: #eee; border: 1px solid #444; border-radius: 6px; padding: 8px; font-size: 1em; }
+  input[type=text], input[type=url] { width: 100%; box-sizing: border-box; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #333; font-size: .95em; }
+  a { color: #60a5fa; }
+  .badge { padding: 2px 8px; border-radius: 10px; background: #333; font-size: .85em; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h2>Teraz</h2>
+    <div class="now">
+      <img id="cover" alt="">
+      <div>
+        <div class="big" id="track">—</div>
+        <div id="artist"></div>
+        <div class="muted" id="when"></div>
+        <div class="muted" id="link"></div>
+      </div>
+    </div>
+    <p class="muted">
+      Stacja: <b id="station"></b> · Status: <span class="badge" id="status"></span>
+      · Ostatnie sprawdzenie: <b id="last"></b> · MQTT: <span id="mqtt"></span>
+    </p>
+    <div class="row">
+      <button id="btnCheck">Sprawdź teraz</button>
+      <button class="sec" id="btnToggle">Monitoring</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Ustawienia</h2>
+    <div class="row">
+      <div><label>Odpytuj co (min)</label><input type="number" id="interval" min="1" max="240"></div>
+      <div><label>Długość próbki (s)</label><input type="number" id="sample" min="5" max="40"></div>
+    </div>
+    <label>Aktywna stacja</label>
+    <div class="row">
+      <select id="stationSel"></select>
+      <button class="red" id="btnDel">Usuń stację</button>
+    </div>
+    <label>Dodaj stację</label>
+    <div class="row">
+      <input type="text" id="newName" placeholder="Nazwa" style="max-width:200px">
+      <input type="url" id="newUrl" placeholder="http://adres-streamu" style="flex:1">
+      <button class="sec" id="btnAdd">Dodaj</button>
+    </div>
+    <label>Sloty godzinowe (czas lokalny). Bez zaznaczonego slotu działa całą dobę.</label>
+    <div id="slots"></div>
+    <div class="row"><button id="btnSave">Zapisz ustawienia</button><span id="saved" class="muted"></span></div>
+  </div>
+
+  <div class="card">
+    <h2>Historia (ostatnie 10)</h2>
+    <table><thead><tr><th>Data i godzina</th><th>Stacja</th><th>Wykonawca</th><th>Tytuł</th></tr></thead>
+    <tbody id="hist"></tbody></table>
+  </div>
+</div>
+
+<script>
+let cfg = null, editing = false;
+const $ = id => document.getElementById(id);
+const fmt = iso => iso ? new Date(iso).toLocaleString('pl-PL') : '—';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} :
+    {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  return r.json();
+}
+
+function renderForm(s) {
+  $('interval').value = s.interval_minutes;
+  $('sample').value = s.sample_seconds;
+  renderStations(s);
+  $('slots').innerHTML = s.slots.map((x, i) => `
+    <div class="row">
+      <input type="checkbox" id="se${i}" ${x.enabled ? 'checked' : ''}>
+      <span>Slot ${i + 1}:</span>
+      <input type="time" id="ss${i}" value="${x.start}">
+      <span>–</span>
+      <input type="time" id="sx${i}" value="${x.end}">
+    </div>`).join('');
+}
+
+function renderStations(s) {
+  $('stationSel').innerHTML = s.stations.map(x =>
+    `<option value="${esc(x.name)}" ${x.name === s.active_station ? 'selected' : ''}>${esc(x.name)} — ${esc(x.url)}</option>`).join('');
+}
+
+function collect() {
+  return {
+    enabled: cfg.enabled,
+    interval_minutes: +$('interval').value,
+    sample_seconds: +$('sample').value,
+    active_station: $('stationSel').value,
+    stations: cfg.stations,
+    slots: [0,1,2,3,4].map(i => ({enabled: $(`se${i}`).checked, start: $(`ss${i}`).value, end: $(`sx${i}`).value})),
+  };
+}
+
+function renderState(d) {
+  const st = d.state, lf = st.last_found || {};
+  $('track').textContent = lf.track || 'Jeszcze nic nie rozpoznano';
+  $('artist').textContent = lf.artist || '';
+  $('when').textContent = lf.recognized_at ? 'Rozpoznano: ' + fmt(lf.recognized_at) + (lf.station ? ' (' + lf.station + ')' : '') : '';
+  $('link').innerHTML = lf.url ? `<a href="${esc(lf.url)}" target="_blank" rel="noreferrer">Otwórz w Shazam</a>` : '';
+  const img = $('cover');
+  if (lf.cover) { img.src = lf.cover; img.style.display = ''; } else { img.style.display = 'none'; }
+  $('station').textContent = st.station;
+  $('status').textContent = st.status;
+  $('last').textContent = fmt(st.last_check);
+  $('mqtt').textContent = st.mqtt ? 'połączony' : 'brak';
+  $('btnToggle').textContent = d.settings.enabled ? 'Monitoring: WŁĄCZONY' : 'Monitoring: WYŁĄCZONY';
+  $('btnCheck').disabled = st.busy;
+  $('hist').innerHTML = (st.history || []).map(t => `<tr><td>${fmt(t.recognized_at)}</td><td>${esc(t.station || '')}</td><td>${esc(t.artist)}</td><td>${t.url ? `<a href="${esc(t.url)}" target="_blank" rel="noreferrer">${esc(t.track)}</a>` : esc(t.track)}</td></tr>`).join('')
+    || '<tr><td colspan="4" class="muted">Brak historii</td></tr>';
+}
+
+async function refresh() {
+  const d = await api('api/state');
+  if (!cfg) { cfg = d.settings; renderForm(cfg); }
+  cfg.enabled = d.settings.enabled;
+  renderState(d);
+}
+
+async function saveNow(msg) {
+  const r = await api('api/settings', collect());
+  $('saved').textContent = r.ok
+    ? (msg || 'Zapisano') + ' ' + new Date().toLocaleTimeString('pl-PL')
+    : 'Błąd: ' + r.error;
+  return r;
+}
+
+$('btnCheck').onclick = async () => {
+  await saveNow();
+  await api('api/check', {});
+  setTimeout(refresh, 800);
+};
+$('btnToggle').onclick = async () => { await api('api/toggle', {enabled: !cfg.enabled}); await refresh(); };
+$('btnSave').onclick = async () => { await saveNow(); cfg = null; await refresh(); };
+$('stationSel').onchange = async () => {
+  cfg.active_station = $('stationSel').value;
+  await saveNow('Zmieniono stację');
+  await refresh();
+};
+$('btnAdd').onclick = async () => {
+  const name = $('newName').value.trim(), url = $('newUrl').value.trim();
+  if (!name || !/^https?:\/\//.test(url)) { alert('Podaj nazwę i adres http(s)://'); return; }
+  cfg.stations = cfg.stations.filter(x => x.name !== name).concat({name, url});
+  cfg.active_station = name;
+  renderStations(cfg);
+  $('newName').value = ''; $('newUrl').value = '';
+  await saveNow('Dodano stację');
+  await refresh();
+};
+$('btnDel').onclick = async () => {
+  if (cfg.stations.length < 2) { alert('Musi zostać co najmniej jedna stacja'); return; }
+  cfg.stations = cfg.stations.filter(x => x.name !== $('stationSel').value);
+  cfg.active_station = cfg.stations[0].name;
+  renderStations(cfg);
+  await saveNow('Usunięto stację');
+  await refresh();
+};
+
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>
