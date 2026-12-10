@@ -1,5 +1,5 @@
 name: Radio Wnet Now
-version: "1.0.0"
+version: "1.0.1"
 slug: radiownet_now
 description: Rozpoznawanie utworów ze streamu radiowego (Shazam) z harmonogramem i panelem WWW
 arch:

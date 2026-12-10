@@ -146,25 +146,43 @@ async function refresh() {
   renderState(d);
 }
 
-$('btnCheck').onclick = async () => { await api('api/check', {}); setTimeout(refresh, 800); };
-$('btnToggle').onclick = async () => { await api('api/toggle', {enabled: !cfg.enabled}); await refresh(); };
-$('btnSave').onclick = async () => {
+async function saveNow(msg) {
   const r = await api('api/settings', collect());
-  $('saved').textContent = r.ok ? 'Zapisano ' + new Date().toLocaleTimeString('pl-PL') : 'Błąd: ' + r.error;
-  cfg = null; await refresh();
+  $('saved').textContent = r.ok
+    ? (msg || 'Zapisano') + ' ' + new Date().toLocaleTimeString('pl-PL')
+    : 'Błąd: ' + r.error;
+  return r;
+}
+
+$('btnCheck').onclick = async () => {
+  await saveNow();
+  await api('api/check', {});
+  setTimeout(refresh, 800);
 };
-$('btnAdd').onclick = () => {
+$('btnToggle').onclick = async () => { await api('api/toggle', {enabled: !cfg.enabled}); await refresh(); };
+$('btnSave').onclick = async () => { await saveNow(); cfg = null; await refresh(); };
+$('stationSel').onchange = async () => {
+  cfg.active_station = $('stationSel').value;
+  await saveNow('Zmieniono stację');
+  await refresh();
+};
+$('btnAdd').onclick = async () => {
   const name = $('newName').value.trim(), url = $('newUrl').value.trim();
   if (!name || !/^https?:\/\//.test(url)) { alert('Podaj nazwę i adres http(s)://'); return; }
   cfg.stations = cfg.stations.filter(x => x.name !== name).concat({name, url});
   cfg.active_station = name;
-  renderStations(cfg); $('newName').value = ''; $('newUrl').value = '';
+  renderStations(cfg);
+  $('newName').value = ''; $('newUrl').value = '';
+  await saveNow('Dodano stację');
+  await refresh();
 };
-$('btnDel').onclick = () => {
+$('btnDel').onclick = async () => {
   if (cfg.stations.length < 2) { alert('Musi zostać co najmniej jedna stacja'); return; }
   cfg.stations = cfg.stations.filter(x => x.name !== $('stationSel').value);
   cfg.active_station = cfg.stations[0].name;
   renderStations(cfg);
+  await saveNow('Usunięto stację');
+  await refresh();
 };
 
 refresh();
